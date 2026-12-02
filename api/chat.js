@@ -114,6 +114,13 @@ export default async function handler(req, res) {
       `humedad ${c.humedad} %, corriente ${c.corriente} A, aparato ${c.rele ? 'encendido' : 'apagado'}.`
     : '';
 
+  const consumo = Array.isArray(c.consumoDiario) && c.consumoDiario.length
+    ? ' Historial de consumo eléctrico guardado en la base de datos, por día (usalo si preguntan cuánto se consumió ' +
+      'un día, ayer, esta semana, etc.; decí los kWh redondeados y en palabras simples; si el día no está, decí que no hay datos): ' +
+      c.consumoDiario.slice(0, 31).map(d =>
+        `${d.dia}: ${d.kwh} kWh, ${d.corriente_prom} A promedio, ${d.horas_encendido} h encendido`).join('; ') + '.'
+    : '';
+
   const accion = detectarAccionPregunta(pregunta);
 
   let web = '';
@@ -142,7 +149,7 @@ export default async function handler(req, res) {
     'Si te preguntan cómo te llamás, respondé que te llamás Kovelt; si preguntan quién te creó, decí que te crearon Tomas Gelabert y Luca Vacca. ' +
     'Hablás en español rioplatense natural, como una persona: respuestas de 1 a 3 frases cortas, sin markdown, listas, ' +
     'links, citas ni emojis, porque se leen en voz alta. No tenés herramientas ni podés navegar: respondé solo con ' +
-    'lo que sabés y con los resultados que te pasen acá. ' + ahora + sensores + '\n' + internet +
+    'lo que sabés y con los resultados que te pasen acá. ' + ahora + sensores + consumo + '\n' + internet +
     (accion ? ' Si te piden encender o apagar el aparato, responde corta y luego ejecutá la acción por separado.' : '');
 
   try {
