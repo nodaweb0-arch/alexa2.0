@@ -26,9 +26,14 @@
   #hist{background:var(--card);border-radius:12px;padding:12px;margin-top:14px}
   #hist h2{font-size:1rem;margin:0 0 4px;display:flex;justify-content:space-between;align-items:baseline}
   #hist h2 small{color:var(--mut);font-weight:400;font-size:.8rem}
-  #barras{display:flex;align-items:flex-end;gap:4px;height:110px;margin:12px 0 4px}
-  #barras div{flex:1;background:var(--acc);border-radius:4px 4px 0 0;min-height:2px;opacity:.85}
-  #barras div.hoy{background:var(--ok)}
+  #barras{display:flex;align-items:stretch;gap:4px;height:120px;margin:12px 0 4px}
+  #barras .col{flex:1;display:flex;flex-direction:column;justify-content:flex-end;cursor:pointer;min-width:0}
+  #barras .bar{background:var(--acc);border-radius:4px 4px 0 0;min-height:2px;opacity:.8}
+  #barras .vacia .bar{background:#2a2f3a}
+  #barras .hoy .bar{background:var(--ok)}
+  #barras .sel .bar{opacity:1;outline:2px solid var(--txt)}
+  #detalle{font-size:.85rem;color:var(--mut);min-height:1.2em;margin-top:6px}
+  #detalle b{color:var(--txt)}
   #etq{display:flex;gap:4px;font-size:.65rem;color:var(--mut);text-align:center}
   #etq span{flex:1}
   #dias{list-style:none;padding:0;margin:10px 0 0}
@@ -54,6 +59,7 @@
   <h2>Consumo por día <small id="hoyKwh"></small></h2>
   <div id="barras"></div>
   <div id="etq"></div>
+  <div id="detalle">Tocá una barra para ver el detalle del día.</div>
   <ul id="dias"><li><span>Cargando historial…</span></li></ul>
 </section>
 
@@ -110,24 +116,35 @@ setInterval(actualizar, 2000); actualizar();
 
 // ---------- Base de datos de consumo ----------
 // Junta las lecturas del ESP32 (cada 2 s) y cada 60 s guarda el promedio en la base.
-let muestras = [], inicioMuestras = Date.now(), consumoDiario = [];
+const nuevasMuestras = () => ({ corriente: [], temperatura: [], humedad: [] });
+let muestras = nuevasMuestras(), inicioMuestras = Date.now(), consumoDiario = [];
 
+// Guarda cada valor válido del minuto (el DHT a veces devuelve null o NaN: esas lecturas se saltean).
 function acumular(d) {
-  const c = Number(d.corriente);
-  if (!isNaN(c)) muestras.push(c);
+  for (const k of ['corriente', 'temperatura', 'humedad']) {
+    if (d[k] === null || d[k] === undefined || d[k] === '') continue;
+    const v = Number(d[k]);
+    if (isFinite(v)) muestras[k].push(v);
+  }
 }
+const promedio = l => l.length ? +(l.reduce((a, b) => a + b, 0) / l.length).toFixed(2) : null;
 
 async function guardarLectura() {
   const segundos = Math.round((Date.now() - inicioMuestras) / 1000);
-  const lista = muestras;
-  muestras = []; inicioMuestras = Date.now();
-  if (!lista.length || !datos) return;            // sin conexión al ESP32 = no hay nada que guardar
-  const corriente = lista.reduce((a, b) => a + b, 0) / lista.length;
+  const m = muestras;
+  muestras = nuevasMuestras(); inicioMuestras = Date.now();
+  if (!m.corriente.length || !datos) return;      // sin conexión al ESP32 = no hay nada que guardar
   try {
     const r = await fetch('/api/consumo', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ corriente, temperatura: datos.temperatura, humedad: datos.humedad, rele: !!datos.rele, segundos })
+      body: JSON.stringify({
+        corriente: promedio(m.corriente),
+        temperatura: promedio(m.temperatura),
+        humedad: promedio(m.humedad),
+        rele: !!datos.rele,
+        segundos
+      })
     });
     if (!r.ok) throw new Error((await r.json()).error);
     cargarHistorial();
@@ -139,7 +156,13 @@ setInterval(guardarLectura, 60000);
 
 const fechaLocal = s => new Date(s + 'T12:00:00');
 const nombreDia = s => fechaLocal(s).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
-const kwh = n => Number(n).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 3 }) + ' kWh';
+// Energía del día en Wh (usa la columna "wh" de la vista; si no existe, la calcula desde kwh).
+const whDe = d => d ? Number(d.wh ?? d.kwh * 1000) || 0 : 0;
+// Menos de 1 kWh se muestra en Wh para que no aparezca "0,00 kWh".
+const energia = wh => wh < 1000
+  ? wh.toLocaleString('es-AR', { maximumFractionDigits: 1 }) + ' Wh'
+  : (wh / 1000).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' kWh';
+let diaSel = null;
 
 async function cargarHistorial() {
   try {
@@ -164,21 +187,34 @@ function pintarHistorial(hoy) {
     const f = fechaLocal(hoy); f.setDate(f.getDate() - i);
     ultimos.push(f.toLocaleDateString('en-CA'));
   }
-  const max = Math.max(0.001, ...consumoDiario.map(d => Number(d.kwh)));
+  // Escala según los 14 días que se ven (no según todo el historial).
+  const max = Math.max(...ultimos.map(dia => whDe(porDia[dia])), 0.1);
   $('barras').innerHTML = ''; $('etq').innerHTML = '';
   for (const dia of ultimos) {
-    const v = porDia[dia] ? Number(porDia[dia].kwh) : 0;
-    const b = document.createElement('div');
-    b.style.height = (v / max * 100) + '%';
-    if (dia === hoy) b.className = 'hoy';
-    b.title = nombreDia(dia) + ': ' + kwh(v);
-    $('barras').appendChild(b);
+    const d = porDia[dia], v = whDe(d);
+    const col = document.createElement('div');
+    col.className = 'col' + (dia === hoy ? ' hoy' : '') + (d ? '' : ' vacia') + (dia === diaSel ? ' sel' : '');
+    col.title = nombreDia(dia) + ': ' + (d ? energia(v) : 'sin datos');
+    const bar = document.createElement('div');
+    bar.className = 'bar';
+    bar.style.height = (v / max * 100) + '%';
+    col.appendChild(bar);
+    col.onclick = () => { diaSel = dia; pintarHistorial(hoy); };
+    $('barras').appendChild(col);
     const e = document.createElement('span');
     e.textContent = fechaLocal(dia).getDate();
     $('etq').appendChild(e);
   }
 
-  $('hoyKwh').textContent = 'hoy: ' + kwh(porDia[hoy] ? porDia[hoy].kwh : 0);
+  // Detalle del día tocado
+  if (diaSel) {
+    const d = porDia[diaSel];
+    $('detalle').innerHTML = '<b></b> ';
+    $('detalle').firstChild.textContent = nombreDia(diaSel) + ':';
+    $('detalle').appendChild(document.createTextNode(d ? energia(whDe(d)) + ' · prom ' + d.corriente_prom + ' A' : 'sin datos guardados'));
+  }
+
+  $('hoyKwh').textContent = 'hoy: ' + energia(whDe(porDia[hoy]));
 
   // Lista: "martes 12 de noviembre — 1,23 kWh"
   $('dias').innerHTML = '';
@@ -192,8 +228,10 @@ function pintarHistorial(hoy) {
     izq.textContent = (d.dia === hoy ? 'Hoy, ' : '') + nombreDia(d.dia);
     const der = document.createElement('span');
     der.innerHTML = '<b></b><br>';
-    der.firstChild.textContent = kwh(d.kwh);
-    der.appendChild(document.createTextNode('prom ' + d.corriente_prom + ' A · máx ' + d.corriente_max + ' A · encendido ' + hms(d.segundos_encendido)));
+    der.firstChild.textContent = energia(whDe(d));
+    const clima = [d.temp_prom != null ? d.temp_prom + ' °C' : null, d.hum_prom != null ? d.hum_prom + ' %' : null].filter(Boolean).join(' · ');
+    der.appendChild(document.createTextNode('prom ' + d.corriente_prom + ' A · máx ' + d.corriente_max + ' A · encendido ' + hms(Number(d.segundos_encendido))));
+    if (clima) { der.appendChild(document.createElement('br')); der.appendChild(document.createTextNode(clima)); }
     li.append(izq, der);
     $('dias').appendChild(li);
   }
