@@ -3,68 +3,180 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Asistente ESP32</title>
+<meta name="theme-color" content="#0b0d12">
+<title>Kovelt</title>
 <style>
-  :root{--bg:#0f1115;--card:#1a1d24;--txt:#e8eaee;--mut:#8b919c;--ok:#34d399;--bad:#f87171;--acc:#60a5fa}
+  :root{
+    --bg:#0b0d12;--card:#151922;--card2:#1b202b;--line:#262c39;
+    --txt:#eef0f4;--mut:#8a92a3;--ok:#34d399;--bad:#f87171;--warn:#fbbf24;--acc:#60a5fa;--acc2:#818cf8;
+    --r:18px
+  }
   *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,sans-serif;padding:16px;max-width:520px;margin:auto}
-  h1{font-size:1.2rem;margin:0 0 12px;display:flex;justify-content:space-between;align-items:center}
-  #estado{font-size:.8rem;color:var(--bad)} #estado.on{color:var(--ok)}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;min-height:100vh;color:var(--txt);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    background:radial-gradient(900px 500px at 15% -10%,#1a2340 0%,transparent 60%),radial-gradient(700px 400px at 110% 10%,#1d1838 0%,transparent 55%),var(--bg);
+    background-attachment:fixed}
+  .app{max-width:1040px;margin:0 auto;padding:18px 16px 40px}
+  .num{font-variant-numeric:tabular-nums}
+
+  /* Encabezado */
+  header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
+  .marca{display:flex;align-items:center;gap:10px}
+  .logo{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;
+    background:linear-gradient(135deg,var(--acc),var(--acc2));box-shadow:0 6px 20px #4f6cf555}
+  .marca h1{font-size:1.25rem;margin:0;letter-spacing:.2px}
+  .marca p{margin:0;color:var(--mut);font-size:.8rem}
+  #estado{display:inline-flex;align-items:center;gap:7px;font-size:.78rem;padding:6px 11px;border-radius:999px;
+    color:var(--bad);background:#f8717114;border:1px solid #f8717133;white-space:nowrap}
+  #estado::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+  #estado.on{color:var(--ok);background:#34d39914;border-color:#34d39933}
+  #estado.on::before{animation:latido 2s infinite}
+  @keyframes latido{0%{box-shadow:0 0 0 0 #34d39988}70%{box-shadow:0 0 0 7px #34d39900}100%{box-shadow:0 0 0 0 #34d39900}}
+
+  /* Diseño en columnas */
+  .layout{display:grid;gap:14px}
+  .col-izq,.col-der{display:grid;gap:14px;align-content:start;min-width:0}
+  @media (min-width:860px){.layout{grid-template-columns:1fr 1fr;align-items:start}}
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px}
+  .titulo{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:0 0 10px}
+  .titulo h2{font-size:.95rem;margin:0;font-weight:600}
+  .titulo small{color:var(--mut);font-size:.8rem}
+
+  /* Sensores */
   .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-  .card{background:var(--card);border-radius:12px;padding:12px}
-  .card small{color:var(--mut);display:block}
-  .card b{font-size:1.6rem}
-  .alarma b{color:var(--bad)}
-  button{border:0;border-radius:12px;font-size:1rem;cursor:pointer;color:var(--txt);background:var(--card);padding:12px}
-  #mic{width:100%;margin:14px 0;padding:18px;background:var(--acc);color:#04111f;font-weight:700}
-  #mic.esc{background:var(--bad)}
-  #rele{width:100%;margin-top:10px}
-  #log{background:var(--card);border-radius:12px;padding:10px;height:220px;overflow:auto;font-size:.95rem;margin-top:10px}
-  #log p{margin:6px 0}.yo{color:var(--acc)}.ia{color:var(--ok)}.err{color:var(--bad)}
-  input{width:100%;background:var(--card);border:1px solid #2a2f3a;color:var(--txt);border-radius:8px;padding:8px;margin-top:10px}
-  .ayuda{color:var(--mut);font-size:.85rem;margin:6px 0 0}
-  #hist{background:var(--card);border-radius:12px;padding:12px;margin-top:14px}
-  #hist h2{font-size:1rem;margin:0 0 4px;display:flex;justify-content:space-between;align-items:baseline}
-  #hist h2 small{color:var(--mut);font-weight:400;font-size:.8rem}
-  #barras{display:flex;align-items:stretch;gap:4px;height:120px;margin:12px 0 4px}
-  #barras .col{flex:1;display:flex;flex-direction:column;justify-content:flex-end;cursor:pointer;min-width:0}
-  #barras .bar{background:var(--acc);border-radius:4px 4px 0 0;min-height:2px;opacity:.8}
-  #barras .vacia .bar{background:#2a2f3a}
-  #barras .hoy .bar{background:var(--ok)}
-  #barras .sel .bar{opacity:1;outline:2px solid var(--txt)}
-  #detalle{font-size:.85rem;color:var(--mut);min-height:1.2em;margin-top:6px}
-  #detalle b{color:var(--txt)}
-  #etq{display:flex;gap:4px;font-size:.65rem;color:var(--mut);text-align:center}
-  #etq span{flex:1}
-  #dias{list-style:none;padding:0;margin:10px 0 0}
-  #dias li{display:flex;justify-content:space-between;padding:7px 0;border-top:1px solid #2a2f3a;font-size:.92rem}
-  #dias li span:last-child{color:var(--mut);font-size:.82rem;text-align:right}
-  #dias li b{color:var(--txt);font-size:.95rem}
+  .sensor{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:13px 14px;transition:border-color .2s,background .2s}
+  .sensor .et{display:flex;align-items:center;gap:7px;color:var(--mut);font-size:.8rem}
+  .sensor .ic{width:26px;height:26px;border-radius:8px;display:grid;place-items:center}
+  .sensor .ic svg{width:15px;height:15px}
+  .sensor .val{margin-top:8px;display:flex;align-items:baseline;gap:4px}
+  .sensor b{font-size:1.75rem;font-weight:650;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
+  .sensor .u{color:var(--mut);font-size:.9rem}
+  .t .ic{background:#fb923c22;color:#fb923c}.h .ic{background:#38bdf822;color:#38bdf8}
+  .c .ic{background:#facc1522;color:#facc15}.ti .ic{background:#a78bfa22;color:#a78bfa}
+  .sensor.alarma{border-color:#f8717188;background:linear-gradient(180deg,#f871711a,var(--card))}
+  .sensor.alarma b{color:var(--bad)}
+  .ti b{font-size:1.25rem}
+
+  /* Botones */
+  button{font:inherit;border:0;cursor:pointer;color:var(--txt)}
+  #rele{width:100%;display:flex;align-items:center;justify-content:space-between;padding:14px 16px;
+    background:var(--card);border:1px solid var(--line);border-radius:var(--r);font-weight:600;text-align:left}
+  #rele::after{content:"";width:44px;height:26px;border-radius:999px;background:#2a3040;flex:none;
+    background-image:radial-gradient(circle at 13px 13px,#cfd5e0 9px,transparent 10px);transition:.25s}
+  #rele.on{border-color:#34d39955}
+  #rele.on::after{background-color:var(--ok);background-image:radial-gradient(circle at 31px 13px,#fff 9px,transparent 10px)}
+
+  #mic{width:100%;padding:18px;border-radius:var(--r);font-size:1.05rem;font-weight:700;color:#06122a;
+    background:linear-gradient(135deg,var(--acc),var(--acc2));box-shadow:0 10px 28px #4f6cf540;transition:transform .1s}
+  #mic:active{transform:scale(.98)}
+  #mic:disabled{opacity:.5;cursor:not-allowed}
+  #mic.esc{background:linear-gradient(135deg,#f87171,#fb7185);box-shadow:0 0 0 0 #f8717188;animation:escucha 1.3s infinite}
+  @keyframes escucha{0%{box-shadow:0 0 0 0 #f8717188}70%{box-shadow:0 0 0 14px #f8717100}100%{box-shadow:0 0 0 0 #f8717100}}
+
+  /* Conversación */
+  #log{height:260px;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:2px;scroll-behavior:smooth}
+  #log:empty::before{content:"Tocá “Hablar” y preguntale algo a Kovelt: “¿qué temperatura hace?”, “apagá el aparato”, “¿cuánto consumió ayer?”";
+    color:var(--mut);font-size:.88rem;margin:auto;text-align:center;max-width:300px}
+  #log p{margin:0;padding:9px 12px;border-radius:14px;max-width:85%;font-size:.93rem;word-wrap:break-word}
+  #log .yo{align-self:flex-end;background:linear-gradient(135deg,var(--acc),var(--acc2));color:#06122a;border-bottom-right-radius:4px}
+  #log .ia{align-self:flex-start;background:var(--card2);border:1px solid var(--line);border-bottom-left-radius:4px}
+  #log .err{align-self:center;background:#f8717114;color:var(--bad);font-size:.85rem;border:1px solid #f8717133}
+
+  /* Historial */
+  #hoyKwh{color:var(--ok);font-weight:600}
+  #barras{display:flex;align-items:stretch;gap:5px;height:150px;margin:6px 0 6px;padding-top:6px;
+    background:repeating-linear-gradient(to top,transparent 0,transparent 36px,#ffffff0a 36px,#ffffff0a 37px)}
+  #barras .col{flex:1;display:flex;flex-direction:column;justify-content:flex-end;cursor:pointer;min-width:0;border-radius:6px}
+  #barras .col:hover .bar{opacity:1}
+  #barras .bar{background:linear-gradient(180deg,var(--acc),#3b6fd8);border-radius:6px 6px 2px 2px;min-height:3px;opacity:.75;transition:height .4s,opacity .15s}
+  #barras .vacia .bar{background:#2a3040;opacity:1}
+  #barras .hoy .bar{background:linear-gradient(180deg,#5eead4,var(--ok));opacity:.95}
+  #barras .sel .bar{opacity:1;box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--txt)}
+  #etq{display:flex;gap:5px;font-size:.68rem;color:var(--mut);text-align:center}
+  #etq span{flex:1;font-variant-numeric:tabular-nums}
+  #detalle{font-size:.85rem;color:var(--mut);min-height:1.3em;margin:10px 0 4px;padding:9px 12px;background:var(--card2);border-radius:12px}
+  #detalle b{color:var(--txt);font-weight:600}
+  #dias{list-style:none;padding:0;margin:8px 0 0;max-height:420px;overflow:auto}
+  #dias li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 2px;border-top:1px solid var(--line);font-size:.9rem}
+  #dias li:first-child{border-top:0}
+  #dias li > span:first-child::first-letter{text-transform:uppercase}
+  #dias li span:last-child{color:var(--mut);font-size:.78rem;text-align:right;line-height:1.5}
+  #dias li b{color:var(--txt);font-size:1rem;font-variant-numeric:tabular-nums}
+
+  /* Configuración */
+  details.card{padding:0}
+  details summary{cursor:pointer;list-style:none;padding:13px 14px;display:flex;justify-content:space-between;color:var(--mut);font-size:.88rem}
+  details summary::-webkit-details-marker{display:none}
+  details summary::after{content:"›";transform:rotate(90deg);transition:.2s}
+  details[open] summary::after{transform:rotate(-90deg)}
+  .conf{padding:0 14px 14px}
+  input{width:100%;font:inherit;background:var(--card2);border:1px solid var(--line);color:var(--txt);border-radius:12px;padding:11px 12px;outline:none}
+  input:focus{border-color:var(--acc)}
+  .ayuda{color:var(--mut);font-size:.8rem;margin:8px 0 0}
 </style>
 </head>
 <body>
-<h1>Asistente <span id="estado">sin conexión</span></h1>
+<div class="app">
+<header>
+  <div class="marca">
+    <div class="logo" aria-hidden="true">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#06122a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>
+    </div>
+    <div><h1>Kovelt</h1><p>Asistente del hogar</p></div>
+  </div>
+  <span id="estado">sin conexión</span>
+</header>
 
-<div class="grid">
-  <div class="card" id="ct"><small>Temperatura</small><b id="t">--</b> °C</div>
-  <div class="card"><small>Humedad</small><b id="h">--</b> %</div>
-  <div class="card" id="cc"><small>Corriente</small><b id="i">--</b> A</div>
-  <div class="card"><small>Tiempo de uso</small><b id="u">--</b></div>
+<div class="layout">
+  <div class="col-izq">
+    <div class="grid">
+      <div class="sensor t" id="ct">
+        <div class="et"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M14 14.8V4a2 2 0 1 0-4 0v10.8a4 4 0 1 0 4 0z"/></svg></span>Temperatura</div>
+        <div class="val"><b id="t">--</b><span class="u">°C</span></div>
+      </div>
+      <div class="sensor h">
+        <div class="et"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.7s6 6.4 6 11a6 6 0 0 1-12 0c0-4.6 6-11 6-11z"/></svg></span>Humedad</div>
+        <div class="val"><b id="h">--</b><span class="u">%</span></div>
+      </div>
+      <div class="sensor c" id="cc">
+        <div class="et"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></span>Corriente</div>
+        <div class="val"><b id="i">--</b><span class="u">A</span></div>
+      </div>
+      <div class="sensor ti">
+        <div class="et"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>Tiempo de uso</div>
+        <div class="val"><b id="u">--</b></div>
+      </div>
+    </div>
+
+    <button id="rele">Aparato: --</button>
+    <button id="mic">🎤 Hablar</button>
+
+    <section class="card">
+      <div class="titulo"><h2>Conversación</h2></div>
+      <div id="log"></div>
+    </section>
+  </div>
+
+  <div class="col-der">
+    <section class="card" id="hist">
+      <div class="titulo"><h2>Consumo por día</h2><small id="hoyKwh"></small></div>
+      <div id="barras"></div>
+      <div id="etq"></div>
+      <div id="detalle">Tocá una barra para ver el detalle del día.</div>
+      <ul id="dias"><li><span>Cargando historial…</span></li></ul>
+    </section>
+
+    <details class="card">
+      <summary>Conexión con el ESP32</summary>
+      <div class="conf">
+        <input id="ip" placeholder="IP del ESP32 (ej: 192.168.1.50)" inputmode="decimal">
+        <p class="ayuda">Ingresá la IP que muestra el Monitor Serie del ESP32 y tocá fuera del campo para probar.</p>
+      </div>
+    </details>
+  </div>
 </div>
-<button id="rele">Aparato: --</button>
-<button id="mic">🎤 Hablar</button>
-<div id="log"></div>
-
-<section id="hist">
-  <h2>Consumo por día <small id="hoyKwh"></small></h2>
-  <div id="barras"></div>
-  <div id="etq"></div>
-  <div id="detalle">Tocá una barra para ver el detalle del día.</div>
-  <ul id="dias"><li><span>Cargando historial…</span></li></ul>
-</section>
-
-<input id="ip" placeholder="IP del ESP32 (ej: 192.168.1.50)">
-<p class="ayuda">Ingresá la IP que muestra el Monitor Serie del ESP32 y tocá fuera del campo para probar.</p>
+</div>
 
 <script>
 /* La página es https y el ESP32 es http. En Chrome: ícono a la izquierda de la URL >
@@ -98,7 +210,8 @@ function pintar(d) {
   $('h').textContent = d.humedad == null ? '--' : d.humedad;
   $('i').textContent = d.corriente;
   $('u').textContent = hms(d.segundos_uso);
-  $('rele').textContent = 'Aparato: ' + (d.rele ? 'ENCENDIDO' : 'APAGADO');
+  $('rele').textContent = 'Aparato ' + (d.rele ? 'encendido' : 'apagado');
+  $('rele').classList.toggle('on', !!d.rele);
   $('cc').classList.toggle('alarma', d.alarma_corriente);
   $('ct').classList.toggle('alarma', d.alarma_temp);
 }
