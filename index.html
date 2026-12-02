@@ -23,6 +23,18 @@
   #log p{margin:6px 0}.yo{color:var(--acc)}.ia{color:var(--ok)}.err{color:var(--bad)}
   input{width:100%;background:var(--card);border:1px solid #2a2f3a;color:var(--txt);border-radius:8px;padding:8px;margin-top:10px}
   .ayuda{color:var(--mut);font-size:.85rem;margin:6px 0 0}
+  #hist{background:var(--card);border-radius:12px;padding:12px;margin-top:14px}
+  #hist h2{font-size:1rem;margin:0 0 4px;display:flex;justify-content:space-between;align-items:baseline}
+  #hist h2 small{color:var(--mut);font-weight:400;font-size:.8rem}
+  #barras{display:flex;align-items:flex-end;gap:4px;height:110px;margin:12px 0 4px}
+  #barras div{flex:1;background:var(--acc);border-radius:4px 4px 0 0;min-height:2px;opacity:.85}
+  #barras div.hoy{background:var(--ok)}
+  #etq{display:flex;gap:4px;font-size:.65rem;color:var(--mut);text-align:center}
+  #etq span{flex:1}
+  #dias{list-style:none;padding:0;margin:10px 0 0}
+  #dias li{display:flex;justify-content:space-between;padding:7px 0;border-top:1px solid #2a2f3a;font-size:.92rem}
+  #dias li span:last-child{color:var(--mut);font-size:.82rem;text-align:right}
+  #dias li b{color:var(--txt);font-size:.95rem}
 </style>
 </head>
 <body>
@@ -37,6 +49,14 @@
 <button id="rele">Aparato: --</button>
 <button id="mic">🎤 Hablar</button>
 <div id="log"></div>
+
+<section id="hist">
+  <h2>Consumo por día <small id="hoyKwh"></small></h2>
+  <div id="barras"></div>
+  <div id="etq"></div>
+  <ul id="dias"><li><span>Cargando historial…</span></li></ul>
+</section>
+
 <input id="ip" placeholder="IP del ESP32 (ej: 192.168.1.50)">
 <p class="ayuda">Ingresá la IP que muestra el Monitor Serie del ESP32 y tocá fuera del campo para probar.</p>
 
@@ -80,12 +100,105 @@ function pintar(d) {
 async function actualizar() {
   try {
     pintar(await esp('/api/datos'));
+    acumular(datos);
     $('estado').textContent = 'conectado'; $('estado').className = 'on';
   } catch (e) {
     $('estado').textContent = 'sin conexión'; $('estado').className = '';
   }
 }
 setInterval(actualizar, 2000); actualizar();
+
+// ---------- Base de datos de consumo ----------
+// Junta las lecturas del ESP32 (cada 2 s) y cada 60 s guarda el promedio en la base.
+let muestras = [], inicioMuestras = Date.now(), consumoDiario = [];
+
+function acumular(d) {
+  const c = Number(d.corriente);
+  if (!isNaN(c)) muestras.push(c);
+}
+
+async function guardarLectura() {
+  const segundos = Math.round((Date.now() - inicioMuestras) / 1000);
+  const lista = muestras;
+  muestras = []; inicioMuestras = Date.now();
+  if (!lista.length || !datos) return;            // sin conexión al ESP32 = no hay nada que guardar
+  const corriente = lista.reduce((a, b) => a + b, 0) / lista.length;
+  try {
+    const r = await fetch('/api/consumo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ corriente, temperatura: datos.temperatura, humedad: datos.humedad, rele: !!datos.rele, segundos })
+    });
+    if (!r.ok) throw new Error((await r.json()).error);
+    cargarHistorial();
+  } catch (e) {
+    console.warn('No se pudo guardar la lectura:', e.message);
+  }
+}
+setInterval(guardarLectura, 60000);
+
+const fechaLocal = s => new Date(s + 'T12:00:00');
+const nombreDia = s => fechaLocal(s).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
+const kwh = n => Number(n).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 3 }) + ' kWh';
+
+async function cargarHistorial() {
+  try {
+    const r = await fetch('/api/consumo?dias=14');
+    const res = await r.json();
+    if (res.error) throw new Error(res.error);
+    consumoDiario = res.dias || [];
+    pintarHistorial(res.hoy);
+  } catch (e) {
+    $('dias').innerHTML = '';
+    const li = document.createElement('li');
+    li.innerHTML = '<span></span>'; li.firstChild.textContent = 'No se pudo cargar el historial: ' + e.message;
+    $('dias').appendChild(li);
+  }
+}
+
+function pintarHistorial(hoy) {
+  // Gráfico de los últimos 14 días (incluye días sin datos como barra vacía)
+  const porDia = Object.fromEntries(consumoDiario.map(d => [d.dia, d]));
+  const ultimos = [];
+  for (let i = 13; i >= 0; i--) {
+    const f = fechaLocal(hoy); f.setDate(f.getDate() - i);
+    ultimos.push(f.toLocaleDateString('en-CA'));
+  }
+  const max = Math.max(0.001, ...consumoDiario.map(d => Number(d.kwh)));
+  $('barras').innerHTML = ''; $('etq').innerHTML = '';
+  for (const dia of ultimos) {
+    const v = porDia[dia] ? Number(porDia[dia].kwh) : 0;
+    const b = document.createElement('div');
+    b.style.height = (v / max * 100) + '%';
+    if (dia === hoy) b.className = 'hoy';
+    b.title = nombreDia(dia) + ': ' + kwh(v);
+    $('barras').appendChild(b);
+    const e = document.createElement('span');
+    e.textContent = fechaLocal(dia).getDate();
+    $('etq').appendChild(e);
+  }
+
+  $('hoyKwh').textContent = 'hoy: ' + kwh(porDia[hoy] ? porDia[hoy].kwh : 0);
+
+  // Lista: "martes 12 de noviembre — 1,23 kWh"
+  $('dias').innerHTML = '';
+  if (!consumoDiario.length) {
+    $('dias').innerHTML = '<li><span>Todavía no hay datos guardados.</span></li>';
+    return;
+  }
+  for (const d of consumoDiario) {
+    const li = document.createElement('li');
+    const izq = document.createElement('span');
+    izq.textContent = (d.dia === hoy ? 'Hoy, ' : '') + nombreDia(d.dia);
+    const der = document.createElement('span');
+    der.innerHTML = '<b></b><br>';
+    der.firstChild.textContent = kwh(d.kwh);
+    der.appendChild(document.createTextNode('prom ' + d.corriente_prom + ' A · máx ' + d.corriente_max + ' A · encendido ' + hms(d.segundos_encendido)));
+    li.append(izq, der);
+    $('dias').appendChild(li);
+  }
+}
+cargarHistorial();
 
 $('rele').onclick = async () => {
   try { pintar(await esp('/api/rele?estado=toggle')); }
@@ -141,7 +254,9 @@ async function procesar(texto) {
       return await hablar(datos.temperatura == null ? 'El sensor de temperatura no está dando datos.' : 'Hay ' + datos.temperatura + ' grados.');
     if (t.includes('humedad') && datos)
       return await hablar(datos.humedad == null ? 'El sensor de humedad no está dando datos.' : 'La humedad es del ' + datos.humedad + ' por ciento.');
-    if ((t.includes('corriente') || t.includes('consumo')) && datos)
+    const DIAS_PASADOS = ['ayer', 'anteayer', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo', 'semana', 'mes', 'dia', 'hoy', 'kwh', 'kilowatt'];
+    const preguntaHistorial = t.includes('consum') && tiene(DIAS_PASADOS);
+    if (!preguntaHistorial && (t.includes('corriente') || t.includes('consumo')) && datos)
       return await hablar('El consumo es de ' + datos.corriente + ' amperes.');
     if ((t.includes('cuanto tiempo') || t.includes('tiempo de uso')) && datos)
       return await hablar('Estuvo encendido ' + hms(datos.segundos_uso) + '.');
@@ -155,7 +270,14 @@ async function procesar(texto) {
     const r = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pregunta: texto, contexto: Object.assign({ ahora: new Date().toLocaleString('es-AR', { dateStyle: 'full', timeStyle: 'short' }) }, datos || {}), historial })
+      body: JSON.stringify({
+        pregunta: texto,
+        contexto: Object.assign({
+          ahora: new Date().toLocaleString('es-AR', { dateStyle: 'full', timeStyle: 'short' }),
+          consumoDiario: consumoDiario.map(d => ({ dia: nombreDia(d.dia), kwh: d.kwh, corriente_prom: d.corriente_prom, horas_encendido: +(d.segundos_encendido / 3600).toFixed(1) }))
+        }, datos || {}),
+        historial
+      })
     });
     const res = await r.json();
     if (res.error) throw new Error(res.error);
